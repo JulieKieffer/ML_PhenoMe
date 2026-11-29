@@ -47,24 +47,23 @@ def display_dataset_image(
             raise ValueError(
                 f"Expected FUCCI shape (2, H, W), got {data.shape}"
             )
-
         fig, axes = plt.subplots(1, 3, figsize=(15, 5))
 
         channel_0 = normalize_channel(data[0], percentiles)
         channel_1 = normalize_channel(data[1], percentiles)
+        combined_gray = normalize_channel(
+            0.5 * (data[0].astype(np.float32) + data[1].astype(np.float32)),
+            percentiles,
+        )
 
-        axes[0].imshow(channel_0, cmap="Reds", vmin=0, vmax=1)
-        axes[0].set_title("Channel 0 — red")
+        axes[0].imshow(channel_0, cmap="gray", vmin=0, vmax=1)
+        axes[0].set_title("Channel 0 (Brightfield) — grayscale")
 
-        axes[1].imshow(channel_1, cmap="Greens", vmin=0, vmax=1)
-        axes[1].set_title("Channel 1 — green")
+        axes[1].imshow(channel_1, cmap="gray", vmin=0, vmax=1)
+        axes[1].set_title("Channel 1 (H2B) — grayscale")
 
-        rgb = np.zeros((*data.shape[1:], 3), dtype=np.float32)
-        rgb[..., 0] = channel_0
-        rgb[..., 1] = channel_1
-
-        axes[2].imshow(rgb)
-        axes[2].set_title("Combined FUCCI channels")
+        axes[2].imshow(combined_gray, cmap="gray", vmin=0, vmax=1)
+        axes[2].set_title("Combined (mean) — grayscale")
 
         for ax in axes:
             ax.axis("off")

@@ -82,7 +82,7 @@ def _npy_files(folder: Path) -> list[Path]:
         if p.is_file() and p.suffix.lower() == ".npy" and not p.name.startswith("._")
     )
 
-
+'''
 def inspect_fucci_datasets(
     raw_root: Path | str | None = None, subsets: Iterable[str] | None = None
 ) -> dict:
@@ -122,6 +122,72 @@ def inspect_fucci_datasets(
         print()
 
     return summary
+'''
+
+def inspect_fucci_datasets(
+    raw_root: Path | str | None = None,
+    subsets: Iterable[str] | None = None,
+    expected_hw: tuple[int, int] = (64, 64),
+) -> dict:
+    """Print and return image/label counts, shapes, and (H, W) size verification."""
+    if raw_root is None:
+        raw_root, _ = resolve_fucci_roots()
+    raw_root = Path(raw_root)
+    subsets = list(subsets or FUCCI_SUBSET_CONFIGS)
+    summary = {}
+
+    for subset in subsets:
+        subset_dir = raw_root / subset
+        image_files = _npy_files(subset_dir / "images")
+        label_files = _npy_files(subset_dir / "labels")
+
+        shape_counts: dict[tuple[int, ...], int] = {}
+        non_matching_hw: list[tuple[str, tuple[int, ...], tuple[int, ...]]] = []
+
+        for img_path in image_files:
+            arr = np.load(img_path, allow_pickle=False, mmap_mode="r")
+            shape_counts[arr.shape] = shape_counts.get(arr.shape, 0) + 1
+            if arr.ndim < 2 or arr.shape[-2:] != expected_hw:
+                hw = arr.shape[-2:] if arr.ndim >= 2 else arr.shape
+                non_matching_hw.append((img_path.name, arr.shape, hw))
+
+        info = {
+            "image_count": len(image_files),
+            "label_count": len(label_files),
+            "sample_image": None,
+            "sample_label": None,
+            "shape_counts": shape_counts,
+            "expected_hw": expected_hw,
+            "all_match_hw": len(image_files) > 0 and len(non_matching_hw) == 0,
+            "non_matching_hw": non_matching_hw,
+        }
+        if image_files:
+            arr0 = np.load(image_files[0], allow_pickle=False, mmap_mode="r")
+            info["sample_image"] = (image_files[0].name, arr0.shape, arr0.dtype)
+        if label_files:
+            arr_lbl = np.load(label_files[0], allow_pickle=False, mmap_mode="r")
+            info["sample_label"] = (label_files[0].name, arr_lbl.shape, arr_lbl.dtype)
+
+        summary[subset] = info
+        print(f"=== {subset}: {subset_dir} ===")
+        print(f"Images: {info['image_count']} | Labels: {info['label_count']}")
+        if info["sample_image"]:
+            print(f"Sample image: {info['sample_image']}")
+        if info["sample_label"]:
+            print(f"Sample label: {info['sample_label']}")
+        if image_files:
+            if non_matching_hw:
+                print(
+                    f"  [!] {len(non_matching_hw)}/{len(image_files)} files do NOT have "
+                    f"spatial size {expected_hw}: {non_matching_hw[:5]}"
+                )
+            else:
+                print(f"  ✓ All {len(image_files)} images have spatial size {expected_hw}.")
+        if not subset_dir.is_dir():
+            print("  [!] Subset folder not found.")
+        print()
+
+    return summary
 
 
 def save_frame_as_tiff(frame: np.ndarray, output_path: Path | str) -> Path:
@@ -144,7 +210,7 @@ def _extract_track_frames(raw_arr: np.ndarray) -> list[np.ndarray]:
     return [arr]
 
 
-def _segment_center_nucleus(frame: np.ndarray, min_area: int = 500) -> np.ndarray:
+def _segment_center_nucleus(frame: np.ndarray, min_area: int = 25, min_distance: int = 6) -> np.ndarray:
     """Segment the labeled nucleus nearest the frame center.
 
     FUCCI frames use channel-first ``(C, H, W)`` layout. Channel 1 is used
@@ -159,9 +225,10 @@ def _segment_center_nucleus(frame: np.ndarray, min_area: int = 500) -> np.ndarra
     else:
         raise ValueError(f"Expected a 2D frame or channel-first 3D frame, got {frame.shape}")
 
-    smooth = filters.gaussian(image.astype(float), sigma=2, preserve_range=True)
-    binary = smooth > filters.threshold_otsu(smooth)
-    binary = morphology.opening(binary, morphology.disk(3))
+    smooth = filters.gaussian(image.astype(float), sigma=1.5, preserve_range=True)
+    thresh = filters.threshold_otsu(smooth)
+    binary = smooth > thresh
+    binary = morphology.opening(binary, morphology.disk(2))
     binary = ndi.binary_fill_holes(binary)
     if not np.any(binary):
         return np.zeros(image.shape, dtype=bool)
@@ -170,7 +237,7 @@ def _segment_center_nucleus(frame: np.ndarray, min_area: int = 500) -> np.ndarra
     components = measure.label(binary)
     peaks = feature.peak_local_max(
         distance,
-        min_distance=20,
+        min_distance=min_distance,
         labels=components,
         exclude_border=False,
     )
@@ -182,7 +249,7 @@ def _segment_center_nucleus(frame: np.ndarray, min_area: int = 500) -> np.ndarra
     else:
         labeled = components
 
-    regions = [region for region in measure.regionprops(labeled) if region.area > min_area]
+    regions = [region for region in measure.regionprops(labeled) if region.area >= min_area]
     if not regions:
         regions = measure.regionprops(labeled)
     if not regions:
@@ -197,6 +264,34 @@ def _segment_center_nucleus(frame: np.ndarray, min_area: int = 500) -> np.ndarra
         ),
     )
     return labeled == target.label
+
+def _zero_outside_mask(
+    frame: np.ndarray,
+    mask: np.ndarray,
+    channel: int = 1,
+) -> np.ndarray:
+    """Keep full frame dimensions and set pixels outside ``mask`` to 0 on ``channel``."""
+    frame = np.asarray(frame)
+    mask = np.asarray(mask, dtype=bool)
+    spatial_shape = frame.shape if frame.ndim == 2 else frame.shape[-2:]
+    if spatial_shape != mask.shape:
+        raise ValueError(
+            f"Frame spatial shape {spatial_shape} does not match mask shape {mask.shape}"
+        )
+
+    out = frame.copy()
+    if frame.ndim == 2:
+        out[~mask] = 0
+    elif frame.ndim == 3:
+        if 0 <= channel < frame.shape[0]:
+            out[channel][~mask] = 0
+        else:
+            raise ValueError(
+                f"Channel {channel} out of range for frame with shape {frame.shape}"
+            )
+    else:
+        raise ValueError(f"Expected a 2D frame or channel-first 3D frame, got {frame.shape}")
+    return out
 
 
 def _crop_frame_to_mask(
@@ -367,15 +462,14 @@ def prepare_fucci_subset(
             relative_filename = f"{npy_path.stem}/{frame_name}"
             frame = track_frames[t]
             mask = _segment_center_nucleus(frame)
-            cropped = _crop_frame_to_mask(frame, mask)
-            if cropped is None:
+            if not np.any(mask):
                 skipped_frames += 1
                 continue
-            roi_frame, roi_mask = cropped
+            masked_frame = _zero_outside_mask(frame, mask)
 
-            save_frame_as_tiff(roi_frame, out_img_dir / relative_filename)
+            save_frame_as_tiff(masked_frame, out_img_dir / relative_filename)
             save_frame_as_tiff(
-                roi_mask.astype(np.uint8),
+                mask.astype(np.uint8),
                 out_mask_dir / relative_filename,
             )
             records.append(
@@ -408,6 +502,19 @@ def prepare_fucci_subset(
         f"✓ {subset_key}: exported {len(records)} frames from {len(npy_files)} tracks -> {out_img_dir}"
     )
     return out_img_dir, metadata_path
+
+
+    max_tracks = max(1, len(track_files))
+
+    # Inspect track lengths so stride can span up to the largest track frame count
+    max_frames_seen = 1
+    for path in track_files:
+        arr = np.load(path, allow_pickle=False, mmap_mode="r")
+        n_frames = int(arr.shape[0]) if arr.ndim == 4 else 1
+        if n_frames > max_frames_seen:
+            max_frames_seen = n_frames
+
+    return max_tracks, max(1, max_frames_seen)
 
 
 def display_tiff_conversion_example(
