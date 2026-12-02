@@ -296,47 +296,6 @@ def _zero_outside_mask(
     return out
 
 
-def _crop_frame_to_mask(
-    frame: np.ndarray, mask: np.ndarray, margin_fraction: float = 0.1
-) -> tuple[np.ndarray, np.ndarray] | None:
-    """Crop a frame and mask around the foreground, preserving surrounding pixels.
-
-    The margin is applied on each side as a fraction of the foreground bounding
-    box and is clipped to the image boundaries.
-    """
-    frame = np.asarray(frame)
-    mask = np.asarray(mask, dtype=bool)
-    if not np.isfinite(margin_fraction) or margin_fraction < 0:
-        raise ValueError("margin_fraction must be a finite, non-negative number")
-    spatial_shape = frame.shape if frame.ndim == 2 else frame.shape[-2:]
-    if spatial_shape != mask.shape:
-        raise ValueError(
-            f"Frame spatial shape {spatial_shape} does not match mask shape {mask.shape}"
-        )
-
-    rows, cols = np.where(mask)
-    if not len(rows):
-        return None
-
-    mask_y0, mask_y1 = rows.min(), rows.max() + 1
-    mask_x0, mask_x1 = cols.min(), cols.max() + 1
-    margin_y = int(np.ceil((mask_y1 - mask_y0) * margin_fraction))
-    margin_x = int(np.ceil((mask_x1 - mask_x0) * margin_fraction))
-    height, width = mask.shape
-    y0 = max(0, mask_y0 - margin_y)
-    y1 = min(height, mask_y1 + margin_y)
-    x0 = max(0, mask_x0 - margin_x)
-    x1 = min(width, mask_x1 + margin_x)
-    crop_mask = mask[y0:y1, x0:x1]
-    if frame.ndim == 2:
-        crop = frame[y0:y1, x0:x1].copy()
-    elif frame.ndim == 3:
-        crop = frame[:, y0:y1, x0:x1].copy()
-    else:
-        raise ValueError(f"Expected a 2D frame or channel-first 3D frame, got {frame.shape}")
-    return crop, crop_mask
-
-
 def _clear_generated_images(folder: Path) -> None:
     """Remove generated images recursively to prevent stale nested outputs."""
     if folder.exists():
@@ -502,17 +461,17 @@ def prepare_fucci_subset(
     pd.DataFrame(records, columns=_FUCCI_METADATA_COLUMNS).to_csv(metadata_path, index=False)
     if skipped_frames:
         print(f"Skipped {skipped_frames} frames with no detected nucleus.")
-    print(
-        f"✓ {subset_key}: exported {len(records)} frames from {len(npy_files)} tracks -> {out_img_dir}"
-    )
-    return out_img_dir, metadata_path
+        print(
+            f"✓ {subset_key}: exported {len(records)} frames from {len(npy_files)} tracks -> {out_img_dir}"
+        )
+        return out_img_dir, metadata_path
 
 
-    max_tracks = max(1, len(track_files))
+    max_tracks = max(1, len(track_frames))
 
     # Inspect track lengths so stride can span up to the largest track frame count
     max_frames_seen = 1
-    for path in track_files:
+    for path in track_frames:
         arr = np.load(path, allow_pickle=False, mmap_mode="r")
         n_frames = int(arr.shape[0]) if arr.ndim == 4 else 1
         if n_frames > max_frames_seen:
