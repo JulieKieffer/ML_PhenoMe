@@ -17,6 +17,7 @@ surrounding pixels preserved; binary masks are saved alongside them.
 
 from __future__ import annotations
 
+import random
 import shutil
 from collections.abc import Iterable
 from pathlib import Path
@@ -431,8 +432,8 @@ def prepare_fucci_subset(
         out_mask_dir.mkdir(parents=True, exist_ok=True)
 
     npy_files = _npy_files(images_dir)
-    if max_tracks is not None:
-        npy_files = npy_files[:max_tracks]
+    if max_tracks is not None and len(npy_files) > max_tracks:
+        npy_files = random.sample(npy_files, k=max_tracks)
 
     records = []
     skipped_frames = 0
