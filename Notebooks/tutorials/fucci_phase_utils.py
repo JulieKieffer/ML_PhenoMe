@@ -84,49 +84,21 @@ def find_disappearance_frame(
 
 
 def classify_frame_phase(
-    frame_val: int,
-    t_g1_s: int | None,
-    t_s_g2: int | None,
-    onset_val: float | None = None,
-    disappear_val: float | None = None,
-    threshold: float = 0.05,
+    fucci_label_0: float | None,
+    fucci_label_1: float | None,
 ) -> str:
-    """Assign a discrete cell-cycle phase label using checkpoints and signal state."""
-    has_onset = onset_val is not None and np.isfinite(onset_val)
-    has_disappear = disappear_val is not None and np.isfinite(disappear_val)
+    """Classify a frame directly from its two FUCCI labels."""
+    try:
+        label_0 = float(fucci_label_0)
+        label_1 = float(fucci_label_1)
+    except (TypeError, ValueError):
+        return "unknown"
 
-    if t_g1_s is not None and t_s_g2 is not None:
-        if t_g1_s <= t_s_g2:
-            if frame_val < t_g1_s:
-                if has_onset and onset_val > threshold:
-                    return "S" if (not has_disappear or disappear_val >= threshold) else "G2/M"
-                return "G1"
-            if frame_val < t_s_g2:
-                return "S"
-            return "G2/M"
-        return "G2/M" if frame_val >= t_s_g2 else "G1"
-
-    if t_g1_s is not None and t_s_g2 is None:
-        if frame_val < t_g1_s:
-            return "G1"
-        if has_disappear and disappear_val < threshold:
-            return "G2/M"
-        return "S"
-
-    if t_g1_s is None and t_s_g2 is not None:
-        if frame_val < t_s_g2:
-            return "S"
-        return "G2/M"
-
-    if has_onset and has_disappear:
-        if onset_val <= threshold and disappear_val >= threshold:
-            return "G1"
-        if onset_val > threshold and disappear_val >= threshold:
-            return "S"
-        if disappear_val < threshold:
-            return "G2/M"
-
-    return "unknown"
+    if not np.isfinite(label_0) or not np.isfinite(label_1):
+        return "unknown"
+    if label_0 < 0.70:
+        return "M" if label_1 < 0.3 else "G1"
+    return "S" if label_1 > 0.05 else "G2"
 
 
 def _get_channel_2d(img: Any, channel: int = 1) -> np.ndarray | None:
@@ -484,6 +456,7 @@ def refine_and_sync_g2_m(
     h2b_channel: int = 1,
     m_quantile: float = 0.70,
 ) -> pd.DataFrame:
+    """Add H2B mitotic metrics and sync existing FUCCI phases without relabeling."""
     df = phase_df.copy().reset_index(drop=True)
     path_list = _extract_path_list(df, file_df, pheno_obj)
     if any(p is not None for p in path_list) and "Path" not in df.columns:
@@ -496,13 +469,10 @@ def refine_and_sync_g2_m(
         pheno=pheno_obj,
         h2b_channel=h2b_channel,
     )
-
-    refined_df = refine_g2_m_phases(
-        phase_df=df,
-        mitotic_df=mit_df,
-        m_quantile=m_quantile,
-        force_resplit=True,
-    )
+    refined_df = df
+    if len(mit_df) == len(refined_df):
+        for col in mit_df.columns:
+            refined_df[col] = mit_df[col].to_numpy()
 
     globals()["metadata_df"] = refined_df.copy()
     if (
@@ -534,7 +504,7 @@ def compute_fucci_phases(
     mitotic_df: pd.DataFrame | None = None,
     m_quantile: float = 0.70,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Compute smoothed FUCCI checkpoints, per-frame phases, and G2/M split."""
+    """Compute smoothed checkpoints and classify frames from raw FUCCI labels."""
     if metadata_df.empty:
         return metadata_df.copy(), pd.DataFrame(columns=["track_id", "t_G1_S", "t_S_G2"])
 
@@ -568,6 +538,16 @@ def compute_fucci_phases(
             if disappear_col in g.columns
             else np.ones(len(g), dtype=np.float64)
         )
+        phase_label_0 = (
+            pd.to_numeric(g[onset_col], errors="coerce").to_numpy(dtype=np.float64)
+            if onset_col in g.columns
+            else np.full(len(g), np.nan, dtype=np.float64)
+        )
+        phase_label_1 = (
+            pd.to_numeric(g[disappear_col], errors="coerce").to_numpy(dtype=np.float64)
+            if disappear_col in g.columns
+            else np.full(len(g), np.nan, dtype=np.float64)
+        )
 
         norm_onset = normalize_linear_01(raw_onset)
         norm_disappear = normalize_linear_01(raw_disappear)
@@ -583,15 +563,8 @@ def compute_fucci_phases(
         g["t_G1_S"] = t_g1_s
         g["t_S_G2"] = t_s_g2
         g["cell_cycle_phase"] = [
-            classify_frame_phase(
-                int(f),
-                t_g1_s,
-                t_s_g2,
-                onset_val=float(o_val),
-                disappear_val=float(d_val),
-                threshold=threshold,
-            )
-            for f, o_val, d_val in zip(frames, smooth_onset, smooth_disappear)
+            classify_frame_phase(label_0, label_1)
+            for label_0, label_1 in zip(phase_label_0, phase_label_1)
         ]
 
         out_chunks.append(g)
@@ -614,11 +587,9 @@ def compute_fucci_phases(
             h2b_channel=h2b_channel,
         )
 
-    phase_df = refine_g2_m_phases(
-        phase_df=phase_df,
-        mitotic_df=mitotic_df,
-        m_quantile=m_quantile,
-    )
+    if len(mitotic_df) == len(phase_df):
+        for col in mitotic_df.columns:
+            phase_df[col] = mitotic_df[col].to_numpy()
 
     return phase_df, track_checkpoints_df
 
