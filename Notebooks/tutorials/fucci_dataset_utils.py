@@ -461,23 +461,10 @@ def prepare_fucci_subset(
     pd.DataFrame(records, columns=_FUCCI_METADATA_COLUMNS).to_csv(metadata_path, index=False)
     if skipped_frames:
         print(f"Skipped {skipped_frames} frames with no detected nucleus.")
-        print(
-            f"✓ {subset_key}: exported {len(records)} frames from {len(npy_files)} tracks -> {out_img_dir}"
-        )
-        return out_img_dir, metadata_path
-
-
-    max_tracks = max(1, len(track_frames))
-
-    # Inspect track lengths so stride can span up to the largest track frame count
-    max_frames_seen = 1
-    for path in track_frames:
-        arr = np.load(path, allow_pickle=False, mmap_mode="r")
-        n_frames = int(arr.shape[0]) if arr.ndim == 4 else 1
-        if n_frames > max_frames_seen:
-            max_frames_seen = n_frames
-
-    return max_tracks, max(1, max_frames_seen)
+    print(
+        f"✓ {subset_key}: exported {len(records)} frames from {len(npy_files)} tracks -> {out_img_dir}"
+    )
+    return out_img_dir, metadata_path
 
 
 def display_tiff_conversion_example(
