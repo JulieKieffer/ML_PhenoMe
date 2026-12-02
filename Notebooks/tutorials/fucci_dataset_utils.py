@@ -11,8 +11,9 @@ Output layout:
 
 The metadata CSV contains one row per exported frame, including the two
 time-aligned values and their mean from the matching labels file when available.
-Exported images are cropped around the center-nearest segmented nucleus, with
-surrounding pixels preserved; binary masks are saved alongside them.
+Exported images retain their full spatial dimensions with pixels outside the
+center-nearest segmented nucleus zeroed out on channel 1 (leaving other channels
+unchanged); binary masks are saved alongside them.
 """
 
 from __future__ import annotations
@@ -353,12 +354,14 @@ def prepare_fucci_subset(
     frame_stride: int = 1,
     clean_output: bool = True,
 ) -> tuple[Path, Path]:
-    """Export segmented FUCCI crops, matching masks, and metadata as TIFF/CSV.
+    """Export masked FUCCI frames, matching masks, and metadata as TIFF/CSV.
 
     Set max_tracks=None to export every track. frame_stride=1 exports every
     frame; frame_stride=2 exports every second frame. Each frame is segmented
-    on channel 1 when present, then cropped around the center-nearest nucleus
-    with a 10% margin on each side. Frames with no detected nucleus are skipped.
+    on channel 1 (H2B) when present, and pixels outside the center-nearest
+    nucleus mask are zeroed out on channel 1 while preserving full spatial
+    dimensions and leaving other channels (e.g., brightfield) unchanged.
+    Frames with no detected nucleus are skipped.
     """
     if frame_stride < 1:
         raise ValueError("frame_stride must be at least 1")
