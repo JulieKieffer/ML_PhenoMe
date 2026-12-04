@@ -18,6 +18,8 @@ try:
 except Exception:  # pragma: no cover
     Image = None
 
+_PHASE_THRESHOLD = 0.05
+
 
 def normalize_linear_01(values: np.ndarray) -> np.ndarray:
     """Normalize a 1D linear signal to [0, 1] per track without log scaling."""
@@ -56,38 +58,16 @@ def smooth_moving_avg(
     return smoothed[:n]
 
 
-def find_onset_frame(
-    smoothed_onset: np.ndarray,
-    frames: np.ndarray,
-    threshold: float = 0.05,
-) -> int | None:
-    """Return the first frame where the smoothed onset curve crosses above threshold."""
-    idx = np.flatnonzero(smoothed_onset > threshold)
-    return int(frames[idx[0]]) if len(idx) > 0 else None
-
-
-def find_disappearance_frame(
-    smoothed_disappear: np.ndarray,
-    frames: np.ndarray,
-    threshold: float = 0.05,
-) -> int | None:
-    """Return the first frame where the smoothed disappearance curve drops below threshold."""
-    high_idx = np.flatnonzero(smoothed_disappear >= threshold)
-    if len(high_idx) == 0:
-        return None
-    start_pos = int(high_idx[0])
-    post_vals = smoothed_disappear[start_pos:]
-    drop_rel = np.flatnonzero(post_vals < threshold)
-    if len(drop_rel) == 0:
-        return None
-    return int(frames[start_pos + int(drop_rel[0])])
-
-
 def classify_frame_phase(
     fucci_label_0: float | None,
     fucci_label_1: float | None,
+    current_phase: str = "M",
+    *,
+    label_0_crossed_threshold: bool | None = None,
+    label_1_is_maximum: bool = False,
+    threshold: float = _PHASE_THRESHOLD,
 ) -> str:
-    """Classify a frame directly from its two FUCCI labels."""
+    """Advance a frame's phase from the current phase and FUCCI events."""
     try:
         label_0 = float(fucci_label_0)
         label_1 = float(fucci_label_1)
@@ -96,9 +76,87 @@ def classify_frame_phase(
 
     if not np.isfinite(label_0) or not np.isfinite(label_1):
         return "unknown"
-    if label_0 < 0.70:
-        return "M" if label_1 < 0.3 else "G1"
-    return "S" if label_1 > 0.05 else "G2"
+
+    if current_phase == "M":
+        onset = label_0 > threshold if label_0_crossed_threshold is None else label_0_crossed_threshold
+        return "G1" if onset else "M"
+    if current_phase == "G1" and label_1_is_maximum:
+        return "S"
+    if current_phase == "S" and label_1 < threshold:
+        return "G2"
+    if current_phase == "G2" and label_1 > threshold:
+        return "M"
+    return current_phase
+
+
+def _find_label1_maximum_position(
+    label_1: np.ndarray,
+    start: int,
+    threshold: float,
+) -> int | None:
+    """Find the maximum after label 1 first rises above threshold, before it drops below."""
+    high_positions = np.flatnonzero(label_1[start:] > threshold)
+    if high_positions.size == 0:
+        return None
+
+    high_start = start + int(high_positions[0])
+    low_positions = np.flatnonzero(label_1[high_start + 1 :] < threshold)
+    stop = high_start + 1 + int(low_positions[0]) if low_positions.size else len(label_1)
+    segment = label_1[high_start:stop]
+    finite_positions = np.flatnonzero(np.isfinite(segment))
+    if finite_positions.size == 0:
+        return None
+    peak_offset = int(finite_positions[np.argmax(segment[finite_positions])])
+    return high_start + peak_offset
+
+
+def _classify_track_phases(
+    label_0: np.ndarray,
+    label_1: np.ndarray,
+    threshold: float,
+) -> list[str]:
+    """Assign phases in temporal order for one cell track."""
+    phases: list[str] = []
+    current_phase = "M"
+    peak_position: int | None = None
+
+    for i, (value_0, value_1) in enumerate(zip(label_0, label_1)):
+        crossed_label_0 = bool(
+            np.isfinite(value_0)
+            and value_0 > threshold
+            and (i == 0 or not np.isfinite(label_0[i - 1]) or label_0[i - 1] <= threshold)
+        )
+        is_label_1_maximum = (
+            current_phase == "G1" and peak_position is not None and i >= peak_position
+        )
+        next_phase = classify_frame_phase(
+            value_0,
+            value_1,
+            current_phase,
+            label_0_crossed_threshold=crossed_label_0,
+            label_1_is_maximum=is_label_1_maximum,
+            threshold=threshold,
+        )
+        if next_phase == "unknown":
+            phases.append(next_phase)
+            continue
+
+        if current_phase == "M" and next_phase == "G1":
+            peak_position = _find_label1_maximum_position(label_1, i, threshold)
+        current_phase = next_phase
+        phases.append(current_phase)
+
+    return phases
+
+
+def _find_phase_entry_frame(
+    frames: np.ndarray,
+    phases: list[str],
+    phase: str,
+) -> int | None:
+    """Return the first frame assigned to a phase."""
+    positions = np.flatnonzero(np.asarray(phases, dtype=object) == phase)
+    return int(frames[positions[0]]) if positions.size else None
 
 
 def _get_channel_2d(img: Any, channel: int = 1) -> np.ndarray | None:
@@ -495,7 +553,6 @@ def compute_fucci_phases(
     onset_col: str = "fucci_label_0",
     disappear_col: str = "fucci_label_1",
     smooth_window: int = 20,
-    threshold: float = 0.05,
     frame_stride: int = 1,
     images: Any | None = None,
     masks: Any | None = None,
@@ -504,7 +561,7 @@ def compute_fucci_phases(
     mitotic_df: pd.DataFrame | None = None,
     m_quantile: float = 0.70,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Compute smoothed checkpoints and classify frames from raw FUCCI labels."""
+    """Compute smoothed signals and phase-transition checkpoints for each track."""
     if metadata_df.empty:
         return metadata_df.copy(), pd.DataFrame(columns=["track_id", "t_G1_S", "t_S_G2"])
 
@@ -538,34 +595,25 @@ def compute_fucci_phases(
             if disappear_col in g.columns
             else np.ones(len(g), dtype=np.float64)
         )
-        phase_label_0 = (
-            pd.to_numeric(g[onset_col], errors="coerce").to_numpy(dtype=np.float64)
-            if onset_col in g.columns
-            else np.full(len(g), np.nan, dtype=np.float64)
-        )
-        phase_label_1 = (
-            pd.to_numeric(g[disappear_col], errors="coerce").to_numpy(dtype=np.float64)
-            if disappear_col in g.columns
-            else np.full(len(g), np.nan, dtype=np.float64)
-        )
-
         norm_onset = normalize_linear_01(raw_onset)
         norm_disappear = normalize_linear_01(raw_disappear)
 
         smooth_onset = smooth_moving_avg(norm_onset, window=smooth_window, stride=frame_stride)
         smooth_disappear = smooth_moving_avg(norm_disappear, window=smooth_window, stride=frame_stride)
 
-        t_g1_s = find_onset_frame(smooth_onset, frames, threshold=threshold)
-        t_s_g2 = find_disappearance_frame(smooth_disappear, frames, threshold=threshold)
+        phases = _classify_track_phases(
+            smooth_onset,
+            smooth_disappear,
+            _PHASE_THRESHOLD,
+        )
+        t_g1_s = _find_phase_entry_frame(frames, phases, "S")
+        t_s_g2 = _find_phase_entry_frame(frames, phases, "G2")
 
         g["onset_smooth_w20"] = smooth_onset
         g["disappear_smooth_w20"] = smooth_disappear
         g["t_G1_S"] = t_g1_s
         g["t_S_G2"] = t_s_g2
-        g["cell_cycle_phase"] = [
-            classify_frame_phase(label_0, label_1)
-            for label_0, label_1 in zip(phase_label_0, phase_label_1)
-        ]
+        g["cell_cycle_phase"] = phases
 
         out_chunks.append(g)
         checkpoint_rows.append({"track_id": tid, "t_G1_S": t_g1_s, "t_S_G2": t_s_g2})
@@ -597,25 +645,48 @@ def compute_fucci_phases(
 def plot_track_signals(
     phase_df: pd.DataFrame,
     track_id: Any | None = None,
-    threshold: float = 0.05,
 ):
-    """Plot smoothed onset and disappearance curves with the threshold line for a track."""
+    """Plot smoothed FUCCI signals with labeled phase-transition markers."""
     if phase_df.empty:
         raise ValueError("phase_df is empty.")
     selected_track = phase_df["track_id"].iloc[0] if track_id is None else track_id
-    t_df = phase_df[phase_df["track_id"] == selected_track]
+    t_df = phase_df[phase_df["track_id"] == selected_track].sort_values(
+        "frame",
+        kind="mergesort",
+    )
     plot_df = t_df.melt(
         id_vars=["frame", "cell_cycle_phase"],
         value_vars=["onset_smooth_w20", "disappear_smooth_w20"],
         var_name="signal",
         value_name="normalized_smoothed_intensity",
     )
+    plot_df["signal"] = plot_df["signal"].map(
+        {
+            "onset_smooth_w20": "FUCCI label 0",
+            "disappear_smooth_w20": "FUCCI label 1",
+        }
+    )
     fig = px.line(
         plot_df,
         x="frame",
         y="normalized_smoothed_intensity",
         color="signal",
-        title=f"Smoothed FUCCI signals & {threshold} threshold — track '{selected_track}'",
+        title=f"Smoothed FUCCI signals and phase transitions — track '{selected_track}'",
     )
-    fig.add_hline(y=threshold, line_dash="dash", annotation_text=f"{threshold} threshold")
+    previous_phase: str | None = None
+    for row in t_df.itertuples(index=False):
+        phase = row.cell_cycle_phase
+        if (
+            previous_phase in {"M", "G1", "S", "G2"}
+            and phase in {"M", "G1", "S", "G2"}
+            and phase != previous_phase
+        ):
+            fig.add_vline(
+                x=row.frame,
+                line_dash="dash",
+                line_color="gray",
+                annotation_text=f"{previous_phase} -> {phase}",
+                annotation_position="top",
+            )
+        previous_phase = phase
     return fig
