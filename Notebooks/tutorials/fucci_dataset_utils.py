@@ -29,6 +29,8 @@ import pandas as pd
 import tifffile
 from scipy import ndimage as ndi
 from skimage import feature, filters, measure, morphology, segmentation
+import torch
+import os
 
 TIME_STEP_MINUTES = 5
 IMAGE_EXTENSIONS = {".tif", ".tiff"}
@@ -61,6 +63,57 @@ _FUCCI_METADATA_COLUMNS = [
 ]
 
 
+def _scratch_dir() -> Path | None:
+    """Return the user's scratch directory on the cluster, or None if there isn't one."""
+    candidates = []
+    if os.environ.get("SCRATCH"):
+        candidates.append(Path(os.environ["SCRATCH"]))
+    user = os.environ.get("USER")
+    if user:
+        candidates.append(Path("/scratch") / user)
+    for c in candidates:
+        if c.is_dir() and os.access(c, os.W_OK):
+            return c
+    return None
+
+
+def resolve_on_gpu_fucci_roots(start: Path | None = None) -> tuple[Path, Path]:
+    """Find the raw fucci_datasets and choose an output folder on scratch.
+
+    raw_root: the first 'fucci_datasets' found in the start directory or any
+              parent, else in scratch. Raw data is only read, so it can stay in home.
+    out_root: /fucci_toy_datasets, so the exported TIFFs (many files)
+              don't count against the home quota. Falls back to a sibling of
+              raw_root if no scratch directory is available.
+    """
+    here = (start or Path.cwd()).resolve()
+    scratch = _scratch_dir()
+
+    raw_root = None
+    for base in (here, *here.parents):
+        if (base / "fucci_datasets").is_dir():
+            raw_root = base / "fucci_datasets"
+            break
+    if raw_root is None and scratch is not None and (scratch / "fucci_datasets").is_dir():
+        raw_root = scratch / "fucci_datasets"
+    if raw_root is None:
+        raise FileNotFoundError(
+            f"No 'fucci_datasets' folder found in {here}, its parents"
+            + (f", or {scratch}" if scratch else "")
+            + ". Pass raw_root explicitly."
+        )
+
+    if scratch is not None:
+        out_root = scratch / "fucci_toy_datasets"
+    else:
+        out_root = raw_root.parent / "fucci_toy_datasets"
+        print(f"⚠ No scratch directory found; writing outputs to {out_root} (counts against home quota).")
+
+    out_root.mkdir(parents=True, exist_ok=True)
+    return raw_root, out_root
+
+
+
 def resolve_fucci_roots(start: Path | None = None) -> tuple[Path, Path]:
     """Find fucci_datasets above the current directory.
 
@@ -68,11 +121,16 @@ def resolve_fucci_roots(start: Path | None = None) -> tuple[Path, Path]:
     directory so the caller gets a useful, predictable location to inspect.
     """
     here = (start or Path.cwd()).resolve()
-    for base in (here, *here.parents):
-        raw_root = base / "fucci_datasets"
-        if raw_root.is_dir():
-            return raw_root, base / "fucci_toy_datasets"
-    return here / "fucci_datasets", here / "fucci_toy_datasets"
+    if _scratch_dir():
+        print(f"Using scratch directory: {_scratch_dir()}")
+        return resolve_on_gpu_fucci_roots(start)
+
+    else:
+        for base in (here, *here.parents):
+            raw_root = base / "fucci_datasets"
+            if raw_root.is_dir():
+                return raw_root, base / "fucci_toy_datasets"
+        return here / "fucci_datasets", here / "fucci_toy_datasets"
 
 
 def _npy_files(folder: Path) -> list[Path]:
@@ -312,6 +370,7 @@ def prepare_fucci_subset(
     max_tracks: int | None = None,
     frame_stride: int = 1,
     clean_output: bool = True,
+    reuse_existing: bool = False,
 ) -> tuple[Path, Path]:
     """Export masked FUCCI frames, matching masks, and metadata as TIFF/CSV.
 
@@ -321,6 +380,24 @@ def prepare_fucci_subset(
     nucleus mask are zeroed out on channel 1 while preserving full spatial
     dimensions and leaving other channels (e.g., brightfield) unchanged.
     Frames with no detected nucleus are skipped.
+
+    Parameters
+    ----------
+    subset_key : str
+        One of the keys in FUCCI_SUBSET_CONFIGS, or "combined" to merge
+        all subsets into a single output folder.
+    raw_root : Path | str | None
+        Path to the raw fucci_datasets folder. If None, it is resolved automatically.
+    out_root : Path | str | None
+        Path to the output fucci_toy_datasets folder. If None, it is resolved automatically.
+    max_tracks : int | None
+        Maximum number of tracks to export. If None, all tracks are exported.
+    frame_stride : int
+        Export every Nth frame from each track. Must be at least 1.
+    clean_output : bool
+        If True, remove any existing exported images and masks in the output folder before exporting. If False, existing files are preserved.
+    reuse_existing : bool
+        If True, skip exporting frames that already exist in the output folder. If False, overwrite existing files.
     """
     if frame_stride < 1:
         raise ValueError("frame_stride must be at least 1")
@@ -331,10 +408,18 @@ def prepare_fucci_subset(
     else:
         raw_root, out_root = Path(raw_root), Path(out_root)
 
+    
     if subset_key == "combined":
         combined_dir = out_root / "combined"
         combined_img_dir = combined_dir / "FUCCI_images"
         combined_mask_dir = combined_dir / "FUCCI_masks"
+        combined_meta = combined_dir / "metadata.csv"
+        
+
+        if (reuse_existing and combined_img_dir.is_dir() and combined_mask_dir.is_dir() and combined_meta.is_file() ):
+            print(f"✓ Reusing existing combined export at {combined_dir}")
+            return combined_img_dir, combined_meta
+        
         if clean_output:
             _clear_generated_images(combined_img_dir)
             _clear_generated_images(combined_mask_dir)
@@ -345,7 +430,7 @@ def prepare_fucci_subset(
         frames = []
         for sub_key in FUCCI_SUBSET_CONFIGS:
             sub_img_dir, sub_meta_path = prepare_fucci_subset(
-                sub_key, raw_root, out_root, max_tracks, frame_stride, clean_output
+                sub_key, raw_root, out_root, max_tracks, frame_stride, clean_output, reuse_existing = reuse_existing
             )
             sub_mask_dir = out_root / sub_key / "FUCCI_masks"
             sub_df = pd.read_csv(sub_meta_path)
@@ -367,7 +452,6 @@ def prepare_fucci_subset(
                 row["dataset_split"] = sub_key
                 frames.append(row)
 
-        combined_meta = combined_dir / "metadata.csv"
         pd.DataFrame(frames, columns=_FUCCI_METADATA_COLUMNS).to_csv(combined_meta, index=False)
         print(f"✓ combined: {len(frames)} frames -> {combined_img_dir}")
         return combined_img_dir, combined_meta
@@ -386,6 +470,13 @@ def prepare_fucci_subset(
     out_subset_dir = out_root / subset_key
     out_img_dir = out_subset_dir / "FUCCI_images"
     out_mask_dir = out_subset_dir / "FUCCI_masks"
+    metadata_path = out_subset_dir / "metadata.csv"
+
+    if (reuse_existing and out_img_dir.is_dir() and out_mask_dir.is_dir() and metadata_path.is_file() ):
+        print(f"✓ Reusing existing combined export at {out_subset_dir}")
+        return out_img_dir, metadata_path
+    
+    
     if clean_output:
         _clear_generated_images(out_img_dir)
         _clear_generated_images(out_mask_dir)
@@ -457,7 +548,6 @@ def prepare_fucci_subset(
             )
 
     out_subset_dir.mkdir(parents=True, exist_ok=True)
-    metadata_path = out_subset_dir / "metadata.csv"
     pd.DataFrame(records, columns=_FUCCI_METADATA_COLUMNS).to_csv(metadata_path, index=False)
     if skipped_frames:
         print(f"Skipped {skipped_frames} frames with no detected nucleus.")
