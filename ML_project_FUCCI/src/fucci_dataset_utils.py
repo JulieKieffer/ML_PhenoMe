@@ -55,9 +55,9 @@ _FUCCI_METADATA_COLUMNS = [
     "num_frames",
     "time_min",
     "label_len",
-    "fucci_label_0",
-    "fucci_label_1",
-    "fucci_label_mean",
+    "fucci_signal_1",
+    "fucci_signal_2",
+    "fucci_signal_mean",
     "dataset_split",
     "condition",
 ]
@@ -113,24 +113,36 @@ def resolve_on_gpu_fucci_roots(start: Path | None = None) -> tuple[Path, Path]:
     return raw_root, out_root
 
 
-
-def resolve_fucci_roots(start: Path | None = None) -> tuple[Path, Path]:
-    """Find fucci_datasets above the current directory.
-
-    If it is not found, return conventional sibling paths below the starting
-    directory so the caller gets a useful, predictable location to inspect.
+def resolve_fucci_roots():
     """
-    here = (start or Path.cwd()).resolve()
-    if _scratch_dir():
-        print(f"Using scratch directory: {_scratch_dir()}")
-        return resolve_on_gpu_fucci_roots(start)
+    Resolve FUCCI dataset paths independently of the notebook's
+    current working directory.
 
-    else:
-        for base in (here, *here.parents):
-            raw_root = base / "fucci_datasets"
-            if raw_root.is_dir():
-                return raw_root, base / "fucci_toy_datasets"
-        return here / "fucci_datasets", here / "fucci_toy_datasets"
+    Expected structure:
+        ML_PhenoMe/
+            ML_project_FUCCI/
+                data/
+                    fucci_datasets/
+                    fucci_toy_datasets/
+                src/
+                    fucci_dataset_utils.py
+    """
+    from pathlib import Path
+
+    # This file is located in ML_project_FUCCI/src/
+    project_fucci_dir = Path(__file__).resolve().parent.parent
+
+    data_dir = project_fucci_dir / "data"
+
+    raw_root = data_dir / "fucci_datasets"
+    out_root = data_dir / "fucci_toy_datasets"
+
+    if not raw_root.is_dir():
+        raise FileNotFoundError(
+            f"FUCCI raw dataset directory not found: {raw_root}"
+        )
+
+    return raw_root, out_root
 
 
 def _npy_files(folder: Path) -> list[Path]:
@@ -535,9 +547,15 @@ def prepare_fucci_subset(
                     "num_frames": num_frames,
                     "time_min": t * TIME_STEP_MINUTES,
                     "label_len": label_len,
-                    "fucci_label_0": float(labels[0, t, 0]) if labels is not None else None,
-                    "fucci_label_1": float(labels[1, t, 0]) if labels is not None else None,
-                    "fucci_label_mean": (
+                    # labels[0] corresponds to Geminin (FUCCI signal 2).
+                    # labels[1] corresponds to Cdt1 (FUCCI signal 1).
+                    "fucci_signal_1": (
+                        float(labels[1, t, 0]) if labels is not None else None
+                    ),
+                    "fucci_signal_2": (
+                        float(labels[0, t, 0]) if labels is not None else None
+                    ),
+                    "fucci_signal_mean": (
                         (float(labels[0, t, 0]) + float(labels[1, t, 0])) / 2
                         if labels is not None
                         else None
