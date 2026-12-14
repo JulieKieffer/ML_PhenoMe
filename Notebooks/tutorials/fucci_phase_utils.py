@@ -122,9 +122,11 @@ def _classify_track_phases(
 
     for i, (value_0, value_1) in enumerate(zip(label_0, label_1)):
         crossed_label_0 = bool(
-            np.isfinite(value_0)
+            i > 0
+            and np.isfinite(value_0)
+            and np.isfinite(label_0[i - 1])
             and value_0 > threshold
-            and (i == 0 or not np.isfinite(label_0[i - 1]) or label_0[i - 1] <= threshold)
+            and value_0 > label_0[i - 1]
         )
         is_label_1_maximum = (
             current_phase == "G1" and peak_position is not None and i >= peak_position
@@ -662,8 +664,8 @@ def plot_track_signals(
     )
     plot_df["signal"] = plot_df["signal"].map(
         {
-            "onset_smooth_w20": "FUCCI label 0",
-            "disappear_smooth_w20": "FUCCI label 1",
+            "onset_smooth_w20": "Geminin",
+            "disappear_smooth_w20": "Cdt1",
         }
     )
     fig = px.line(

@@ -142,13 +142,11 @@ def _classify_track_phases(
 
     for i, (geminin_value, cdt1_value) in enumerate(zip(geminin, cdt1)):
         crossed_geminin = bool(
-            np.isfinite(geminin_value)
+            i > 0
+            and np.isfinite(geminin_value)
+            and np.isfinite(geminin[i - 1])
             and geminin_value > threshold
-            and (
-                i == 0
-                or not np.isfinite(geminin[i - 1])
-                or geminin[i - 1] <= threshold
-            )
+            and geminin_value > geminin[i - 1]
         )
 
         cdt1_is_maximum = (

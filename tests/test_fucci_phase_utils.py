@@ -104,6 +104,31 @@ def test_fucci_phases_follow_thresholds_and_label_1_maximum() -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    ("label_0", "expected"),
+    [
+        ([0.08, 0.07, 0.06], ["M", "M", "M"]),
+        ([0.00, 0.06, 0.08], ["M", "G1", "G1"]),
+        ([0.06, 0.07, 0.08], ["M", "G1", "G1"]),
+    ],
+)
+def test_m_to_g1_requires_geminin_to_rise_above_threshold(
+    label_0: list[float], expected: list[str]
+) -> None:
+    metadata = pd.DataFrame(
+        {
+            "track_id": [1] * len(label_0),
+            "frame": list(range(len(label_0))),
+            "fucci_label_0": label_0,
+            "fucci_label_1": [0.50] * len(label_0),
+        }
+    )
+
+    phase_df, _ = compute_fucci_phases(metadata, smooth_window=1)
+
+    assert phase_df["cell_cycle_phase"].tolist() == expected
+
+
 def test_checkpoints_follow_assigned_phase_transitions() -> None:
     metadata = pd.DataFrame(
         {
@@ -151,7 +176,7 @@ def test_plot_track_signals_marks_phase_transitions_without_threshold() -> None:
 
     fig = plot_track_signals(phase_df)
 
-    assert [trace.name for trace in fig.data] == ["FUCCI label 0", "FUCCI label 1"]
+    assert [trace.name for trace in fig.data] == ["Geminin", "Cdt1"]
     assert [annotation.text for annotation in fig.layout.annotations] == [
         "M -> G1",
         "G1 -> S",
