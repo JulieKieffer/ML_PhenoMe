@@ -1,62 +1,169 @@
-# FUCCI cell-cycle phenotyping with PhenoMe
+# FUCCI Cell-Cycle Phenotyping with PhenoMe
 
-This project uses PhenoMe (DINOv2 image embeddings) to study cell-cycle phases in FUCCI time-lapse data. The workflow is in `01_interactive_quickstart_fucci_channel_export.ipynb`.
+This project uses **PhenoMe**, a phenotyping pipeline based on DINOv2 image embeddings, to study cell-cycle phases in FUCCI time-lapse microscopy data.
 
-## Code organization
+The main workflow is provided in:
 
-`ML_PhenoMe/` contains several other folders. Our work mainly involves
-`ML_project_FUCCI/`, which uses the `phenome/` package, so only these two are
-shown.
-
-```text
-ML_PhenoMe/                  # project root
-├── phenome/                 # PhenoMe package
-└── ML_project_FUCCI/
-    ├── analysis_exports/    # generated tables and images
-    ├── data/
-    │   ├── fucci_datasets/       # original data
-    │   └── fucci_toy_datasets/   # processed data (generated)
-    ├── Notebooks/                # the notebooks
-    ├── src/
-    │   ├── fucci_dataset_utils.py    # locates the data, prepares subsets
-    │   ├── fucci_phase_utils.py      # assigns cell-cycle phases
-    │   ├── visualization_utils.py    # image display
-    │   └── windows_setup.py          # local setup
-    └── plots/               # generated figures
-```
-
-The notebook finds the project root by looking for `phenome/` and `ML_project_FUCCI/src/`, so keep this layout.
+`ML_project_FUCCI/Notebooks/01_interactive_quickstart_fucci.ipynb`
 
 ## Setup
 
-We used Python 3.12 in a Conda environment named `phenome-cpu`.
+### 1. Clone the repository
+
+Open a terminal and clone the GitHub repository:
 
 ```bash
-conda create -n phenome-cpu python=3.12
-conda activate phenome-cpu
-pip install torch numpy pandas pillow scikit-learn scikit-image umap-learn \
-    matplotlib plotly kaleido tifffile ipywidgets ipykernel requests
+git clone https://github.com/JulieKieffer/ML_PhenoMe.git
+cd ML_PhenoMe
 ```
 
-PhenoMe itself may need additional packages. A GPU is optional. An internet connection may be needed the first time a model is loaded.
+### 2. Create a Conda environment
+
+We recommend using Python 3.12 in a dedicated Conda environment named `phenome-cpu`.
+
+```bash
+conda create -n phenome-cpu python=3.12 -y
+conda activate phenome-cpu
+```
+
+### 3. Install the dependencies
+
+Upgrade pip:
+
+```bash
+python -m pip install --upgrade pip
+```
+
+Install the project dependencies using the provided requirements file:
+
+```bash
+python -m pip install -r requirements_ML_project_FUCCI.txt
+```
+
+Install PhenoMe from the local repository in editable mode:
+
+```bash
+python -m pip install -e . --no-deps
+```
+
+This installs the local `phenome` package without reinstalling the dependencies already listed in the requirements file.
+
+**Note:** This command requires a `pyproject.toml` file at the repository root.
+
+### 4. Register the Jupyter kernel
+
+Register the Conda environment as a Jupyter kernel:
+
+```bash
+python -m ipykernel install --user --name phenome-cpu --display-name "Python (phenome-cpu)"
+```
+
+### 5. Verify the installation
+
+Check that the dependencies are correctly installed:
+
+```bash
+python -m pip check
+```
+
+Test the main imports:
+
+```bash
+python -c "import torch, torchvision, numpy, pandas, sklearn, skimage, phenome; print('All imports successful!')"
+```
+
+Check whether PyTorch can access an NVIDIA GPU:
+
+```bash
+python -c "import torch; print('CUDA available:', torch.cuda.is_available())"
+```
+
+A GPU is optional. The project can also run on CPU.
+
+### 6. Launch JupyterLab
+
+Start JupyterLab:
+
+```bash
+python -m jupyter lab
+```
+
+Open the notebook:
+
+`ML_project_FUCCI/Notebooks/01_interactive_quickstart_fucci.ipynb`
+
+Make sure to select the **Python (phenome-cpu)** kernel.
+
+### 7. Download the dataset
+
+Before running the notebook, download the original FUCCI dataset from Zenodo:
+
+https://zenodo.org/records/14774038
+
+Extract the dataset into:
+
+`ML_project_FUCCI/data/fucci_datasets/`
+
+See the [Data](#data) section below for the expected directory structure.
+
+### Installation notes
+
+- An internet connection may be required the first time a pretrained model is downloaded.
+- PhenoMe uses the local `phenome/` package included in this repository.
+- Keep the original project folder structure unchanged because the notebook uses it to locate the project root.
+- Larger vision models require more RAM and computational resources.
+- The installation instructions use Conda and Python and can be run from PowerShell on Windows.
+
+## Code organization
+
+The repository contains several folders. This project mainly uses the `ML_project_FUCCI/` directory together with the local `phenome/` package.
+
+The relevant structure is:
+
+```text
+ML_PhenoMe/
+├── phenome/                         # PhenoMe package
+└── ML_project_FUCCI/
+    ├── analysis_exports/            # Generated tables and images
+    ├── data/
+    │   ├── fucci_datasets/           # Original dataset
+    │   └── fucci_toy_datasets/       # Processed subsets (generated)
+    ├── Notebooks/                    # Jupyter notebooks
+    ├── src/
+    │   ├── fucci_dataset_utils.py    # Locates data and prepares subsets
+    │   ├── fucci_phase_utils.py      # Assigns cell-cycle phases
+    │   ├── visualization_utils.py    # Image visualization
+    │   └── windows_setup.py          # Windows-specific setup
+    └── plots/                        # Generated figures
+```
+
+The notebook locates the project root by looking for both `phenome/` and `ML_project_FUCCI/src/`. Keep this directory structure unchanged.
 
 ## Data
 
 ### Original data: `fucci_datasets/`
 
-The data is not generated by the notebook. Obtain it from `https://zenodo.org/records/14774038` before running.
+The original FUCCI data is not generated by the notebook. Download it from:
+
+https://zenodo.org/records/14774038
+
+Extract the dataset into:
+
+`ML_project_FUCCI/data/fucci_datasets/`
+
+The expected directory structure is:
 
 ```text
 ML_project_FUCCI/
-└── data/                        # datasets
+└── data/
     └── fucci_datasets/
         ├── train/
-        │   ├── images/          # *.npy, one file per track
-        │   └── labels/          # *.npy
-        ├── test/                # untreated / control
+        │   ├── images/              # .npy files, one file per track
+        │   └── labels/              # .npy files
+        ├── test/                    # Untreated / control
         │   ├── images/
         │   └── labels/
-        └── test_drugged/        # drug-treated
+        └── test_drugged/            # Drug-treated
             ├── images/
             └── labels/
 ```
@@ -68,30 +175,38 @@ ML_project_FUCCI/
 
 ### Processed data: `fucci_toy_datasets/`
 
-Generated by `prepare_fucci_subset()` when you click **Load Dataset** in Step 2.
+Processed subsets are generated by `prepare_fucci_subset()` when you click **Load Dataset** in Step 2 of the notebook.
+
+The generated structure is:
 
 ```text
 ML_project_FUCCI/data/fucci_toy_datasets/
 └── <subset>/
     ├── FUCCI_images/
-    │   └── <track_id>/  # one image per frame
-    ├── FUCCI_masks/     # binary nucleus masks
-    └── metadata.csv     # track, frame and FUCCI signals
+    │   └── <track_id>/              # One image per frame
+    ├── FUCCI_masks/                 # Binary nucleus masks
+    └── metadata.csv                 # Track, frame and FUCCI signals
 ```
 
-Images are 64 × 64 with two channels: brightfield (0) and H2B (1). In the H2B channel, pixels outside the central nucleus are set to zero. Frames with no suitable nucleus are skipped.
+Images are 64 × 64 pixels with two channels:
 
+- Channel 0: brightfield
+- Channel 1: H2B
+
+In the H2B channel, pixels outside the central nucleus are set to zero. Frames with no suitable nucleus are skipped.
 
 ## How to reproduce
 
-Open the notebook with the `phenome-cpu` kernel and run the cells from the top, in order. At the interactive steps, click the button and wait for it to finish before continuing.
+Open the notebook using the `Python (phenome-cpu)` kernel and run the cells from the top, in order.
+
+At interactive steps, click the corresponding button and wait for the operation to finish before continuing.
 
 | Step | Action | Settings (default) |
 |---|---|---|
-| Setup, 1 | Run the initialization cells | |
+| Setup | Run the initialization cells | |
 | 1.1 | **Load Model** | Small (ViT-S/14) |
-| 2 | **Load Dataset** | FUCCI, train, max tracks 1 , frame stride 1 |
-| 3 | **Extract Embeddings** | channel mode `split` |
+| 2 | **Load Dataset** | FUCCI, train, max tracks 1, frame stride 1 |
+| 3 | **Extract Embeddings** | Channel mode `split` |
 | 3.1 (optional) | **Compute Properties** | Basic |
 | 3.2 | Assign phases G1, S, G2, M | |
 | 3.2 A | Export tables and images | |
@@ -100,44 +215,67 @@ Open the notebook with the `phenome-cpu` kernel and run the cells from the top, 
 | Export Analysis Results | Save the run's metadata | |
 
 ### Available options
- 
+
 | Setting | Options |
 |---|---|
 | Vision model (DINOv2) | Small (ViT-S/14), Base (ViT-B/14), Large (ViT-L/14), Giant (ViT-g/14) |
 | Dataset mode | Toy *E. coli*, local FUCCI, custom images |
 | FUCCI subset | `train`, `test`, `test_drugged`, `combined` |
-| Max Tracks | 1 up to all available |
+| Max Tracks | 1 up to all available tracks |
 | Frame Stride | 1 (every frame) or higher |
 | Channel mode | `split` (channels processed separately), `combined` |
 | Property preset | Basic, Standard, Intensity, Complete |
- 
-Larger models are slower and need more memory. The phase assignment, export and FUCCI plots apply to the FUCCI dataset only.
- 
-Settings used for our reported results: model `<model>`, subset `<subset>`, max tracks `<N>`, frame stride `<stride>`, channel mode `<mode>`.
- 
-Max Tracks defaults to **1**. Increase it before exporting, because one track may not contain all four phases. Tracks are chosen randomly when you select fewer than are available, so use all tracks if you need the same selection every time.
 
+Larger models are slower and require more memory. Phase assignment, export and FUCCI-specific plots apply to the FUCCI dataset only.
+
+**Settings used for our reported results:**
+
+- Model: `<model>`
+- Subset: `<subset>`
+- Max tracks: `<N>`
+- Frame stride: `<stride>`
+- Channel mode: `<mode>`
+
+**Important:** Max Tracks defaults to **1**. Increase this value before exporting, because one track may not contain all four cell-cycle phases.
+
+When fewer tracks than are available are selected, tracks are chosen randomly. Use all tracks if you need the same selection every time.
 
 ## Outputs
+
+The notebook generates tables, images and plots in the `ML_project_FUCCI/` directory.
+
+The main output structure is:
 
 ```text
 ML_project_FUCCI/
 ├── analysis_exports/
 │   ├── fucci_frame_channel/
-│   │   ├── fucci_frame_channel_metadata.csv  # all loaded frames, one row per channel
-│   │   ├── fucci_balanced_10000.csv          # up to 10,000 rows
+│   │   ├── fucci_frame_channel_metadata.csv
+│   │   ├── fucci_balanced_10000.csv
 │   │   └── images/
 │   ├── balanced_fucci/
-│   │   ├── balanced_fucci_metadata.csv       # same number of frames per phase
+│   │   ├── balanced_fucci_metadata.csv
 │   │   └── images/
-│   └── <subset>_tracks<N>_stride<S>/         # from "Export Analysis Results"
+│   └── <subset>_tracks<N>_stride<S>/
+│       # Outputs from "Export Analysis Results"
 └── plots/
-    ├── pca_balanced/    # PCA of embeddings, coloured by phase
-    └── t_sne_balanced/  # t-SNE of embeddings, coloured by time
+    ├── pca_balanced/                # PCA of embeddings, coloured by phase
+    └── t_sne_balanced/              # t-SNE of embeddings, coloured by time
 ```
+
+### Output notes
 
 - `fucci_balanced_10000.csv` fills gaps from other phases, so it may not be fully balanced.
 - `balanced_fucci/` is strictly balanced and limited by the rarest phase.
 - The plots include all processed frames, despite the `_balanced` folder names.
-- The PCA, UMAP and t-SNE plots of the FUCCI signals are shown in the notebook only. Phases are derived from these signals, so their separation is not an independent validation.
+- PCA, UMAP and t-SNE plots of the FUCCI signals are shown in the notebook only.
+- Phases are derived from the FUCCI signals, so their separation in these plots is not an independent validation.
+
+## Reproducibility and interpretation
+
+For reproducible analysis, record the model, dataset subset, number of tracks, frame stride and channel mode used for each run.
+
+The random selection of tracks when using fewer than all available tracks can affect the results. To reproduce a specific analysis, use the same track selection and settings.
+
+The separation of cell-cycle phases in FUCCI signal plots should be interpreted in the context of the phase assignment procedure: phases are derived from these signals, so their separation is not independent evidence of classification performance.
 
