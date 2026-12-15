@@ -167,7 +167,7 @@ def _classify_track_phases(
         if next_phase == "unknown":
             phases.append(next_phase)
             continue
-
+       
         if current_phase == "M" and next_phase == "G1":
             peak_position = _find_cdt1_maximum_position(
                 cdt1, i, threshold
