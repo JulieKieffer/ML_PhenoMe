@@ -51,19 +51,21 @@ def display_dataset_image(
 
         channel_0 = normalize_channel(data[0], percentiles)
         channel_1 = normalize_channel(data[1], percentiles)
-        combined_gray = normalize_channel(
-            0.5 * (data[0].astype(np.float32) + data[1].astype(np.float32)),
-            percentiles,
+        combined_rgb = np.repeat(channel_0[..., np.newaxis], 3, axis=2)
+        combined_rgb[..., 1] = np.clip(
+            combined_rgb[..., 1] + channel_1,
+            0,
+            1,
         )
 
         axes[0].imshow(channel_0, cmap="gray", vmin=0, vmax=1)
-        axes[0].set_title("Channel 0 (Brightfield) — grayscale")
+        axes[0].set_title("Channel 0 — grayscale")
 
         axes[1].imshow(channel_1, cmap="gray", vmin=0, vmax=1)
-        axes[1].set_title("Channel 1 (H2B) — grayscale")
+        axes[1].set_title("Channel 1 — grayscale")
 
-        axes[2].imshow(combined_gray, cmap="gray", vmin=0, vmax=1)
-        axes[2].set_title("Combined (mean) — grayscale")
+        axes[2].imshow(combined_rgb)
+        axes[2].set_title("Combined (channel 0 grayscale + channel 1 green)")
 
         for ax in axes:
             ax.axis("off")
