@@ -116,7 +116,7 @@ def classify_frame_phase(
             if geminin_crossed_threshold is None
             else geminin_crossed_threshold
         )
-        return "G1" if onset else "M"
+        return "G1" if onset and geminin < cdt1 else "M"
 
     if current_phase == "G1" and cdt1_is_maximum:
         return "S"
