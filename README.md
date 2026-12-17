@@ -78,7 +78,7 @@ Check whether PyTorch can access an NVIDIA GPU:
 python -c "import torch; print('CUDA available:', torch.cuda.is_available())"
 ```
 
-A GPU is optional. The project can also run on CPU.
+A GPU is optional. The project can also run on CPU. However, a GPU is recommended for large dataset, notably for the `FUCCI_dataset_preprocessing.ipynb` and `FUCCI_circular_latent_space.ipynb` notebooks.
 
 ### 6. Launch JupyterLab
 
@@ -122,22 +122,26 @@ The relevant structure is:
 
 ```text
 ML_PhenoMe/
-├── phenome/                         # PhenoMe package
+├── phenome/                                        # PhenoMe package
 └── ML_project_FUCCI/
-    ├── analysis_exports/            # Generated tables and images
+    ├── analysis_exports/                           # Generated tables and images
     ├── data/
-    │   ├── fucci_datasets/           # Original dataset
-    │   └── fucci_toy_datasets/       # Processed subsets (generated)
-    ├── Notebooks/                    # Jupyter notebooks
+    │   ├── fucci_datasets/                         # Original dataset
+    │   └── fucci_toy_datasets/                     # Processed subsets (generated)
+    ├── Notebooks/                                  # Jupyter notebooks
+    |   ├── 01_interactive_quickstart_fucci.ipynb
+    |   ├── FUCCI_dataset_preprocessing.ipynb
+    │   └── FUCCI_circular_latent_space.ipynb
     ├── src/
-    │   ├── fucci_dataset_utils.py    # Locates data and prepares subsets
-    │   ├── fucci_phase_utils.py      # Assigns cell-cycle phases
-    │   ├── visualization_utils.py    # Image visualization
-    │   └── windows_setup.py          # Windows-specific setup
-    └── plots/                        # Generated figures
+    │   ├── fucci_dataset_utils.py                  # Locates data and prepares subsets
+    │   ├── fucci_phase_utils.py                    # Assigns cell-cycle phases
+    │   ├── visualization_utils.py                  # Image visualization
+    │   └── windows_setup.py                        # Windows-specific setup
+    └── plots/                                      # Generated figures
 ```
 
-The notebook locates the project root by looking for both `phenome/` and `ML_project_FUCCI/src/`. Keep this directory structure unchanged.
+The notebooks locate the project root by looking for both `phenome/` and `ML_project_FUCCI/src/`. Keep this directory structure unchanged.
+The folders `analysis exports/` and `plots/` are created when running the notebooks, and are not present initially.
 
 ## Data
 
@@ -197,7 +201,9 @@ In the H2B channel, pixels outside the central nucleus are set to zero. Frames w
 
 ## How to reproduce
 
-Open the notebook using the `Python (phenome-cpu)` kernel and run the cells from the top, in order.
+### Interactive quickstart
+
+Open the notebook `01_interactive_quickstart_fucci.ipynb` using the `Python (phenome-cpu)` kernel and run the cells from the top, in order.
 
 At interactive steps, click the corresponding button and wait for the operation to finish before continuing.
 
@@ -214,7 +220,7 @@ At interactive steps, click the corresponding button and wait for the operation 
 | 4–7 (optional) | Explorer, prototypes, outliers, correlations | |
 | Export Analysis Results | Save the run's metadata | |
 
-### Available options
+Available options:
 
 | Setting | Options |
 |---|---|
@@ -230,15 +236,26 @@ Larger models are slower and require more memory. Phase assignment, export and F
 
 **Settings used for our reported results:**
 
-- Model: `<model>`
-- Subset: `<subset>`
-- Max tracks: `<N>`
-- Frame stride: `<stride>`
-- Channel mode: `<mode>`
+- Model: `Small (ViT-S/14)`
+- Dataset mode: `local FUCCI`
+- Subset: `train`
+- Max tracks: `1`
+- Frame stride: `1`
+- Channel mode: `split`
 
 **Important:** Max Tracks defaults to **1**. Increase this value before exporting, because one track may not contain all four cell-cycle phases.
 
-When fewer tracks than are available are selected, tracks are chosen randomly. Use all tracks if you need the same selection every time.
+When fewer tracks than are available are selected, tracks are chosen randomly with seed, so the results from the report are reproducible.
+
+### FUCCI_dataset_preprocessing
+
+This notebook runs the same preprocessing steps as in interactive quickstart, but on the whole dataset. A GPU is recommended. 
+Open `FUCCI_dataset_preprocessing.ipynb`and run it from to bottom. No interactive steps are present in this notebook.
+
+### FUCCI_circular_latent_space
+
+This notebook projects the embeddings in the circular latent space. It needs the embeddings already computed from `FUCCI_dataset_preprocessing.ipynb`, so run it before. A GPU is recommended.
+Open `FUCCI_circular_latent_space.ipynb`and run it from top to bottom. No interactive steps are present in this notebook.
 
 ## Outputs
 
