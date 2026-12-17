@@ -122,19 +122,22 @@ The relevant structure is:
 
 ```text
 ML_PhenoMe/
-├── phenome/                         # PhenoMe package
+├── phenome/                                        # PhenoMe package
 └── ML_project_FUCCI/
-    ├── analysis_exports/            # Generated tables and images
+    ├── analysis_exports/                           # Generated tables and images
     ├── data/
-    │   ├── fucci_datasets/           # Original dataset
-    │   └── fucci_toy_datasets/       # Processed subsets (generated)
-    ├── Notebooks/                    # Jupyter notebooks
+    │   ├── fucci_datasets/                         # Original dataset
+    │   └── fucci_toy_datasets/                     # Processed subsets (generated)
+    ├── Notebooks/                                  # Jupyter notebooks
+    |   ├── 01_interactive_quickstart_fucci.ipynb
+    |   ├── FUCCI_dataset_preprocessing.ipynb
+    │   └── FUCCI_circular_latent_space.ipynb
     ├── src/
-    │   ├── fucci_dataset_utils.py    # Locates data and prepares subsets
-    │   ├── fucci_phase_utils.py      # Assigns cell-cycle phases
-    │   ├── visualization_utils.py    # Image visualization
-    │   └── windows_setup.py          # Windows-specific setup
-    └── plots/                        # Generated figures
+    │   ├── fucci_dataset_utils.py                  # Locates data and prepares subsets
+    │   ├── fucci_phase_utils.py                    # Assigns cell-cycle phases
+    │   ├── visualization_utils.py                  # Image visualization
+    │   └── windows_setup.py                        # Windows-specific setup
+    └── plots/                                      # Generated figures
 ```
 
 The notebooks locate the project root by looking for both `phenome/` and `ML_project_FUCCI/src/`. Keep this directory structure unchanged.
