@@ -6,8 +6,6 @@ The main workflow is provided in:
 
 `ML_project_FUCCI/Notebooks/01_interactive_quickstart_fucci.ipynb`
 
-![Animated traversal of the FUCCI circular latent space](ML_project_FUCCI/circular_latent_decoder.gif)
-
 ## Setup
 
 ### 1. Clone the repository
@@ -298,3 +296,4 @@ The random selection of tracks when using fewer than all available tracks can af
 
 The separation of cell-cycle phases in FUCCI signal plots should be interpreted in the context of the phase assignment procedure: phases are derived from these signals, so their separation is not independent evidence of classification performance.
 
+![Animated traversal of the FUCCI circular latent space](ML_project_FUCCI/circular_latent_decoder.gif)
