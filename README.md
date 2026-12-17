@@ -6,6 +6,8 @@ The main workflow is provided in:
 
 `ML_project_FUCCI/Notebooks/01_interactive_quickstart_fucci.ipynb`
 
+![Animated traversal of the FUCCI circular latent space](ML_project_FUCCI/circular_latent_decoder.gif)
+
 ## Setup
 
 ### 1. Clone the repository
